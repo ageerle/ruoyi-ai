@@ -212,6 +212,10 @@ Want to learn more about installation, deployment, configuration, and secondary 
 - [Model and API Key configuration in ruoyi-admin (Chinese)](docs/model-configuration.md)
 - [Dify Cloud setup for local development (Chinese)](docs/dify-cloud.md)
 
+## MiniMax text-to-image
+
+In model management, add an image model under the MiniMax provider. Use `MiniMax-H3-Image` or `MiniMax-H3-Image-Highspeed`, the API key for your region, and the API host `https://api.minimax.io/v1` (global) or `https://api.minimax.cn/v1` (China). Select the configured model in the media workbench to generate a single PNG from a prompt. The optional size accepts `auto` or explicit dimensions such as `2048x2048`.
+
 ## 🤝 Contributing
 
 We warmly welcome community contributions! Whether you are a seasoned developer or just getting started, you can contribute to the project 💪
