@@ -32,20 +32,21 @@ class MinimaxFlashParametersTest {
         return Stream.of(false, true).flatMap(anthropic -> Stream.of(false, true)
             .flatMap(streaming -> Stream.of(false, true).flatMap(visible ->
                 Stream.of("default", "low", "medium", "high", "xhigh", "max")
-                    .map(effort -> Arguments.of(anthropic, streaming, visible, effort)))));
+                    .flatMap(effort -> Stream.of(FLASH, "MiniMax-M4")
+                        .map(model -> Arguments.of(anthropic, streaming, visible, effort, model))))));
     }
 
     @ParameterizedTest
     @MethodSource("requests")
     void serializesAdaptiveThinkingAndProtocolEffort(
-        boolean anthropic, boolean streaming, boolean visible, String effort) throws Exception {
+        boolean anthropic, boolean streaming, boolean visible, String effort, String model) throws Exception {
         AtomicReference<JsonNode> body = new AtomicReference<>();
         AtomicReference<String> path = new AtomicReference<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             body.set(MAPPER.readTree(exchange.getRequestBody()));
             path.set(exchange.getRequestURI().getPath());
-            byte[] response = response(anthropic, streaming).getBytes(StandardCharsets.UTF_8);
+            byte[] response = response(anthropic, streaming, model).getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", streaming ? "text/event-stream" : "application/json");
             exchange.sendResponseHeaders(200, response.length);
             exchange.getResponseBody().write(response);
@@ -54,7 +55,7 @@ class MinimaxFlashParametersTest {
         server.start();
         try {
             ChatModelVo config = config("http://127.0.0.1:" + server.getAddress().getPort()
-                + (anthropic ? "/anthropic" : "/v1"), FLASH);
+                + (anthropic ? "/anthropic" : "/v1"), model);
             ChatRequest request = new ChatRequest();
             request.setEnableThinking(visible);
             request.setReasoningEffort("default".equals(effort) ? null : effort);
@@ -72,7 +73,7 @@ class MinimaxFlashParametersTest {
                 assertEquals("ok", service.buildChatModel(config, request).chat("local test"));
             }
             assertEquals(anthropic ? "/anthropic/v1/messages" : "/v1/chat/completions", path.get());
-            assertEquals(FLASH, body.get().path("model").asText());
+            assertEquals(model, body.get().path("model").asText());
             assertEquals("adaptive", body.get().path("thinking").path("type").asText());
             assertEquals("default".equals(effort) ? "max" : effort, anthropic
                 ? body.get().path("output_config").path("effort").asText()
@@ -123,9 +124,9 @@ class MinimaxFlashParametersTest {
         return config;
     }
 
-    private static String response(boolean anthropic, boolean streaming) {
+    private static String response(boolean anthropic, boolean streaming, String model) {
         String message = "{\"id\":\"msg_test\",\"type\":\"message\",\"role\":\"assistant\","
-            + "\"model\":\"" + FLASH + "\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],"
+            + "\"model\":\"" + model + "\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],"
             + "\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}";
         if (!streaming) {
             return anthropic ? message : "{\"id\":\"test\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}";

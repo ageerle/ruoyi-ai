@@ -24,10 +24,10 @@ import java.util.Set;
 /**
  * MiniMax chat service.
  * <p>
- * Prefers MiniMax-M3.1-Flash, with MiniMax-M3 as the other current text model,
+ * Prefers MiniMax-M3.1-Flash, and also supports MiniMax-M3 and MiniMax-M4,
  * through OpenAI-compatible and Anthropic-compatible APIs in both regions.
  * Explicit legacy/custom database model IDs are passed through unchanged.
- * Flash always uses adaptive thinking; enableThinking controls returned reasoning
+ * Flash and M4 always use adaptive thinking; enableThinking controls returned reasoning
  * visibility, while reasoningEffort accepts low/medium/high/xhigh/max (default max).
  *
  * @author octopus
@@ -39,7 +39,8 @@ public class MinimaxServiceImpl implements AbstractChatService {
 
     private static final String MINIMAX_FLASH = "MiniMax-M3.1-Flash";
     private static final String MINIMAX_M3 = "MiniMax-M3";
-    private static final Set<String> FLASH_EFFORTS = Set.of("low", "medium", "high", "xhigh", "max");
+    private static final Set<String> ADAPTIVE_MODELS = Set.of(MINIMAX_FLASH, "MiniMax-M4");
+    private static final Set<String> ALLOWED_EFFORTS = Set.of("low", "medium", "high", "xhigh", "max");
     private static final String ANTHROPIC_PATH_SUFFIX = "/anthropic";
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(120);
 
@@ -48,7 +49,7 @@ public class MinimaxServiceImpl implements AbstractChatService {
         String baseUrl = normalizeBaseUrl(chatModelVo.getApiHost());
         boolean thinkingEnabled = chatRequest != null && Boolean.TRUE.equals(chatRequest.getEnableThinking());
         String thinkingType = thinkingType(chatModelVo.getModelName(), thinkingEnabled);
-        String effort = flashEffort(chatModelVo.getModelName(), chatRequest);
+        String effort = reasoningEffort(chatModelVo.getModelName(), chatRequest);
 
         if (isAnthropicBaseUrl(baseUrl)) {
             return AnthropicStreamingChatModel.builder()
@@ -81,7 +82,7 @@ public class MinimaxServiceImpl implements AbstractChatService {
     @Override
     public ChatModel buildChatModel(ChatModelVo chatModelVo, ChatRequest chatRequest) {
         String baseUrl = normalizeBaseUrl(chatModelVo.getApiHost());
-        String effort = flashEffort(chatModelVo.getModelName(), chatRequest);
+        String effort = reasoningEffort(chatModelVo.getModelName(), chatRequest);
         // Preserve the synchronous M3/legacy API defaults.
         String thinkingType = effort == null ? null : "adaptive";
         if (isAnthropicBaseUrl(baseUrl)) {
@@ -108,16 +109,16 @@ public class MinimaxServiceImpl implements AbstractChatService {
         return ChatModeType.MINIMAX.getCode();
     }
 
-    private static String flashEffort(String modelName, ChatRequest request) {
-        if (!MINIMAX_FLASH.equals(modelName)) {
+    private static String reasoningEffort(String modelName, ChatRequest request) {
+        if (modelName == null || !ADAPTIVE_MODELS.contains(modelName)) {
             return null;
         }
         String effort = request == null ? null : request.getReasoningEffort();
         if (effort == null || effort.isBlank()) {
             return "max";
         }
-        if (!FLASH_EFFORTS.contains(effort)) {
-            throw new IllegalArgumentException("MiniMax-M3.1-Flash effort must be low, medium, high, xhigh or max");
+        if (!ALLOWED_EFFORTS.contains(effort)) {
+            throw new IllegalArgumentException(modelName + " effort must be low, medium, high, xhigh or max");
         }
         return effort;
     }
@@ -138,7 +139,7 @@ public class MinimaxServiceImpl implements AbstractChatService {
     }
 
     static String thinkingType(String modelName, boolean thinkingEnabled) {
-        if (MINIMAX_FLASH.equals(modelName)) {
+        if (modelName != null && ADAPTIVE_MODELS.contains(modelName)) {
             return "adaptive";
         }
         if (!MINIMAX_M3.equals(modelName)) {
