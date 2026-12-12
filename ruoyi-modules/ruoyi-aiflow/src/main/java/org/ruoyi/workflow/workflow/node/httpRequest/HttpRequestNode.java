@@ -324,17 +324,27 @@ public class HttpRequestNode extends AbstractWfNode {
                     // 普通字符串或包含多个变量的模板
                     rendered.put(key, renderTemplate(strValue, inputs));
                 }
-            } else if (value instanceof Map) {
-                // 递归处理嵌套的 Map
-                @SuppressWarnings("unchecked")
-                Map<String, Object> nestedMap = (Map<String, Object>) value;
-                rendered.put(key, renderJsonBody(nestedMap, inputs));
             } else {
-                // 其他类型直接保留
-                rendered.put(key, value);
+                rendered.put(key, renderNestedValue(value, inputs));
             }
         }
         return rendered;
+    }
+
+    // 数组中的对象沿用已有字段合并规则，数组本身保留元素顺序及层级。
+    private Object renderNestedValue(Object value, List<NodeIOData> inputs) {
+        if (value instanceof List<?> items) {
+            return items.stream().map(item -> renderNestedValue(item, inputs)).toList();
+        }
+        if (value instanceof Map<?, ?>) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> nested = (Map<String, Object>) value;
+            return renderJsonBody(nested, inputs);
+        }
+        if (value instanceof String text && StringUtils.isNotBlank(text)) {
+            return renderTemplate(text, inputs);
+        }
+        return value;
     }
 
     /**
