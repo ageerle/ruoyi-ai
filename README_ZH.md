@@ -207,6 +207,7 @@ docker-compose up -d --build
 
 - [在 ruoyi-admin 中配置模型和 API Key](docs/model-configuration.md)
 - [本地开发接入 Dify 官方云服务](docs/dify-cloud.md)
+- [分享会话文字快照](docs/chat-session-share.md)
 
 ## 🤝 参与贡献
 
