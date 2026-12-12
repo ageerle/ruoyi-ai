@@ -17,9 +17,16 @@ import org.springframework.http.*;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 
+import java.net.URI;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * HTTP 请求节点
@@ -39,14 +46,7 @@ public class HttpRequestNode extends AbstractWfNode {
             HttpRequestNodeConfig config = checkAndGetConfig(HttpRequestNodeConfig.class);
             List<NodeIOData> inputs = state.getInputs();
 
-            // 渲染 URL（支持变量替换）
-            String url = renderTemplate(config.getUrl(), inputs);
-            if (StringUtils.isBlank(url)) {
-                throw new IllegalArgumentException("请求 URL 不能为空");
-            }
-
-            // 添加 Query 参数
-            url = buildUrlWithParams(url, config.getParams(), inputs);
+            URI url = buildUrlWithParams(config.getUrl(), config.getParams(), inputs);
 
             // 构建请求头
             HttpHeaders headers = buildHeaders(config.getHeaders(), inputs);
@@ -194,36 +194,33 @@ public class HttpRequestNode extends AbstractWfNode {
         return current;
     }
 
-    /**
-     * 构建带参数的 URL
-     */
-    private String buildUrlWithParams(String baseUrl, List<HttpRequestNodeConfig.ParamItem> params, List<NodeIOData> inputs) {
-        if (params == null || params.isEmpty()) {
-            return baseUrl;
+    private static final Pattern URL_VARIABLE = Pattern.compile("\\{[^{}]+}");
+
+    private URI buildUrlWithParams(String template, List<HttpRequestNodeConfig.ParamItem> params, List<NodeIOData> inputs) {
+        if (StringUtils.isBlank(template)) {
+            throw new IllegalArgumentException("请求 URL 不能为空");
         }
+        // 开头的 {url} 或 {baseUrl} 可提供完整地址，后续路径段和查询值按数据编码。
+        String url = URL_VARIABLE.matcher(template).replaceAll(match -> {
+            String value = renderTemplate(match.group(), inputs);
+            return Matcher.quoteReplacement(match.start() == 0 ? value : UriUtils.encode(value, UTF_8));
+        });
 
-        StringBuilder urlBuilder = new StringBuilder(baseUrl);
-        boolean hasQuery = baseUrl.contains("?");
-
+        // 保留 URL 中已有的百分号转义。传递 URI 避免 RestTemplate 再次展开模板。
+        URI base = URI.create(url.replace(" ", "%20"));
+        if (params == null || params.isEmpty()) {
+            return base;
+        }
+        UriComponentsBuilder builder = UriComponentsBuilder.fromUri(URI.create(base.toASCIIString()));
         for (HttpRequestNodeConfig.ParamItem param : params) {
             if (StringUtils.isBlank(param.getName())) {
                 continue;
             }
-
             String name = renderTemplate(param.getName(), inputs);
             String value = renderTemplate(param.getValue(), inputs);
-
-            if (hasQuery) {
-                urlBuilder.append("&");
-            } else {
-                urlBuilder.append("?");
-                hasQuery = true;
-            }
-
-            urlBuilder.append(name).append("=").append(value);
+            builder.queryParam(UriUtils.encode(name, UTF_8), UriUtils.encode(value, UTF_8));
         }
-
-        return urlBuilder.toString();
+        return builder.build(true).toUri();
     }
 
     /**
@@ -383,7 +380,7 @@ public class HttpRequestNode extends AbstractWfNode {
     /**
      * 执行 HTTP 请求（支持重试）
      */
-    private String executeHttpRequest(String url, String method, HttpHeaders headers, Object body, HttpRequestNodeConfig config) {
+    private String executeHttpRequest(URI url, String method, HttpHeaders headers, Object body, HttpRequestNodeConfig config) {
         RestTemplate restTemplate = createRestTemplate(config.getTimeout());
 
         int maxRetries = config.getRetryTimes() != null ? config.getRetryTimes() : 0;
